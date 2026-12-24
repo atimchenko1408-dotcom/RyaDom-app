@@ -29,11 +29,16 @@
         </main>
     </div>
     
-    <!-- Модальные окна -->
-    <div id="modal-overlay" class="modal-overlay hidden"></div>
-    <div id="order-modal" class="modal hidden"></div>
-    <div id="stage-modal" class="modal hidden"></div>
-    
+    <!-- Модальное окно -->
+    <div id="modal-overlay" class="dlg-overlay hidden">
+        <div class="dlg" id="modal" role="dialog" aria-modal="true">
+            <div class="dlg-sheet" id="modal-sheet"></div>
+        </div>
+    </div>
+
+    <!-- Всплывающее уведомление -->
+    <div id="toast" class="toast hidden"></div>
+
     <script src="app.js"></script>
 </body>
 </html>

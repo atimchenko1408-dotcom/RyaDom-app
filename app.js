@@ -244,7 +244,7 @@ function renderTodayScreen() {
               </div>
               <div class="order-client">${order.client}</div>
               <div class="order-info">
-                <span>Этап: ${order.stages[order.currentStage - 1].name}</span>
+                <span>Этап: ${(order.stages[order.currentStage - 1] || order.stages[0]).name}</span>
                 <span>Дедлайн: ${formatDate(order.deadline)}</span>
               </div>
               <div class="order-progress">
@@ -353,11 +353,11 @@ function renderOrdersScreen() {
           </thead>
           <tbody id="orders-table-body">
             ${AppData.orders.map(order => `
-              <tr class="clickable" data-order-id="${order.id}">
+              <tr class="clickable" data-order-id="${order.id}" data-status="${order.status}">
                 <td><strong>${order.number}</strong></td>
                 <td>${order.client}</td>
                 <td>${getStatusBadge(order.status)}</td>
-                <td>${order.stages[order.currentStage - 1].name} (${order.currentStage}/${order.stages.length})</td>
+                <td>${(order.stages[order.currentStage - 1] || order.stages[0]).name} (${order.currentStage}/${order.stages.length})</td>
                 <td>${formatDate(order.installDate)}</td>
                 <td>${formatMoney(order.price)}</td>
                 <td>${order.manager}</td>
@@ -490,176 +490,244 @@ function renderCasesScreen() {
   `;
 }
 
+// ================== МОДАЛЬНЫЕ ОКНА ==================
+
+// Экранирование текста для вставки в HTML
+function escapeAttr(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// Открыть модальное окно с готовой разметкой
+function openModal(html) {
+  const overlay = document.getElementById('modal-overlay');
+  const sheet = document.getElementById('modal-sheet');
+  if (!overlay || !sheet) return;
+
+  sheet.innerHTML = html;
+  overlay.classList.remove('hidden');
+  document.body.classList.add('modal-open');
+
+  const body = sheet.querySelector('.dlg-body');
+  if (body) body.scrollTop = 0;
+
+  const closeBtn = sheet.querySelector('.dlg-close');
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+}
+
+// Закрыть модальное окно
+function closeModal() {
+  const overlay = document.getElementById('modal-overlay');
+  const sheet = document.getElementById('modal-sheet');
+  if (overlay) overlay.classList.add('hidden');
+  if (sheet) sheet.innerHTML = '';
+  document.body.classList.remove('modal-open');
+}
+
+// Короткое всплывающее уведомление
+function showToast(text) {
+  const toast = document.getElementById('toast');
+  if (!toast) return;
+  toast.textContent = text;
+  toast.classList.remove('hidden');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => toast.classList.add('hidden'), 2500);
+}
+
+// Перерисовать содержимое текущей вкладки
+function refreshCurrentScreen() {
+  const active = document.querySelector('.tab.active');
+  switchTab(active ? active.dataset.tab : 'today');
+}
+
 // Карточка заказа
 function openOrderCard(orderId) {
   const order = AppData.orders.find(o => o.id === orderId);
   if (!order) return;
-  
+
+  const doneCount = order.stages.filter(s => s.done).length;
+
   const modalContent = `
-    <div class="modal-header">
-      <h2>Заказ ${order.number}</h2>
-      <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="dlg-head">
+      <div>
+        <div class="dlg-title">Заказ ${escapeAttr(order.number)}</div>
+        <div class="dlg-sub">${escapeAttr(order.client)} ${getStatusBadge(order.status)}</div>
+      </div>
+      <button class="dlg-close" type="button" aria-label="Закрыть">✕</button>
     </div>
-    
-    <div class="order-detail">
-      <div class="detail-section">
-        <h3>👤 Клиент</h3>
-        <p><strong>${order.client}</strong></p>
-        <p>📞 ${order.phone}</p>
-        <p>📍 ${order.address}</p>
-      </div>
-      
-      <div class="detail-section">
-        <h3>💰 Финансы</h3>
-        <p>Сумма: <strong>${formatMoney(order.price)}</strong></p>
-        <p>Предоплата: ${formatMoney(order.prepaid)}</p>
-        <p>К оплате: ${formatMoney(order.price - order.prepaid)}</p>
-      </div>
-      
-      <div class="detail-section">
-        <h3>📊 Готовность по веткам</h3>
-        <div class="readiness-bars">
-          <div class="readiness-item">
-            <span>🎨 Дизайн</span>
-            <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.design}%"></div></div>
-            <span>${order.readiness.design}%</span>
-          </div>
-          <div class="readiness-item">
-            <span>⚙️ Производство</span>
-            <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.production}%"></div></div>
-            <span>${order.readiness.production}%</span>
-          </div>
-          <div class="readiness-item">
-            <span>🚚 Логистика</span>
-            <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.logistics}%"></div></div>
-            <span>${order.readiness.logistics}%</span>
-          </div>
-          <div class="readiness-item">
-            <span>🔧 Монтаж</span>
-            <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.install}%"></div></div>
-            <span>${order.readiness.install}%</span>
+
+    <div class="dlg-body">
+      <div class="order-detail">
+        <div class="detail-section">
+          <h3>👤 Клиент</h3>
+          <p><strong>${escapeAttr(order.client)}</strong></p>
+          <p>📞 ${escapeAttr(order.phone || '—')}</p>
+          <p>📍 ${escapeAttr(order.address || '—')}, ${escapeAttr(order.city || '')}</p>
+          <p>📅 Монтаж: ${formatDate(order.installDate)} · менеджер: ${escapeAttr(order.manager || '—')}</p>
+        </div>
+
+        <div class="detail-section">
+          <h3>💰 Финансы</h3>
+          <p>Сумма: <strong>${formatMoney(order.price || 0)}</strong></p>
+          <p>Предоплата: ${formatMoney(order.prepaid || 0)}</p>
+          <p>К оплате: ${formatMoney((order.price || 0) - (order.prepaid || 0))}</p>
+        </div>
+
+        <div class="detail-section">
+          <h3>📊 Готовность по веткам</h3>
+          <div class="readiness-bars">
+            <div class="readiness-item">
+              <span>🎨 Дизайн</span>
+              <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.design}%"></div></div>
+              <span>${order.readiness.design}%</span>
+            </div>
+            <div class="readiness-item">
+              <span>⚙️ Производство</span>
+              <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.production}%"></div></div>
+              <span>${order.readiness.production}%</span>
+            </div>
+            <div class="readiness-item">
+              <span>🚚 Логистика</span>
+              <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.logistics}%"></div></div>
+              <span>${order.readiness.logistics}%</span>
+            </div>
+            <div class="readiness-item">
+              <span>🔧 Монтаж</span>
+              <div class="progress-bar"><div class="progress-fill" style="width: ${order.readiness.install}%"></div></div>
+              <span>${order.readiness.install}%</span>
+            </div>
           </div>
         </div>
-      </div>
-      
-      <div class="detail-section">
-        <h3>📋 Этапы заказа (${order.stages.filter(s => s.done).length} / ${order.stages.length})</h3>
-        <div class="stages-timeline">
-          ${order.stages.map((stage, idx) => `
-            <div class="stage-item ${stage.done ? 'done' : ''} ${idx === order.currentStage - 1 ? 'current' : ''}" 
-                 onclick="openStageModal(${order.id}, ${stage.id})">
-              <div class="stage-number">${stage.id}</div>
-              <div class="stage-content">
-                <div class="stage-name">${stage.name}</div>
-                ${stage.responsible ? `<div class="stage-responsible">👤 ${stage.responsible}</div>` : ''}
-                ${stage.deadline ? `<div class="stage-deadline">📅 ${formatDate(stage.deadline)}</div>` : ''}
-                ${stage.date ? `<div class="stage-date">✅ ${formatDate(stage.date)}</div>` : ''}
-                ${stage.progress ? `<div class="stage-progress">${stage.progress}%</div>` : ''}
+
+        <div class="detail-section">
+          <h3>📋 Этапы заказа (${doneCount} / ${order.stages.length})</h3>
+          <div class="stages-timeline">
+            ${order.stages.map((stage, idx) => `
+              <div class="stage-item ${stage.done ? 'done' : ''} ${idx === order.currentStage - 1 ? 'current' : ''}"
+                   onclick="openStageModal(${order.id}, ${stage.id})">
+                <div class="stage-number">${stage.id}</div>
+                <div class="stage-content">
+                  <div class="stage-name">${escapeAttr(stage.name)}</div>
+                  ${stage.responsible ? `<div class="stage-responsible">👤 ${escapeAttr(stage.responsible)}</div>` : ''}
+                  ${stage.deadline ? `<div class="stage-deadline">📅 ${formatDate(stage.deadline)}</div>` : ''}
+                  ${stage.date ? `<div class="stage-date">✅ ${formatDate(stage.date)}</div>` : ''}
+                </div>
+                <div class="stage-status">${stage.done ? '✅' : '⏳'}</div>
               </div>
-              <div class="stage-status">${stage.done ? '✅' : '⏳'}</div>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-      
-      <div class="detail-section">
-        <h3>📅 Обратный график</h3>
-        <div class="reverse-schedule">
-          <div class="schedule-item">
-            <span class="schedule-date">${formatDate(order.installDate)}</span>
-            <span class="schedule-event">Монтаж у клиента</span>
+            `).join('')}
           </div>
-          <div class="schedule-item">
-            <span class="schedule-date">${formatDate(order.deadline)}</span>
-            <span class="schedule-event">Крайний срок отгрузки</span>
-          </div>
-          ${order.stages.filter(s => s.deadline).map(s => `
-            <div class="schedule-item">
-              <span class="schedule-date">${formatDate(s.deadline)}</span>
-              <span class="schedule-event">${s.name}</span>
-            </div>
-          `).join('')}
         </div>
+
+        ${order.notes ? `
+        <div class="detail-section">
+          <h3>📝 Заметки</h3>
+          <p>${escapeAttr(order.notes)}</p>
+        </div>
+        ` : ''}
       </div>
-      
-      ${order.notes ? `
-      <div class="detail-section">
-        <h3>📝 Заметки</h3>
-        <p>${order.notes}</p>
-      </div>
-      ` : ''}
+    </div>
+
+    <div class="dlg-foot">
+      <button class="btn btn-cancel" type="button" onclick="closeModal()">Закрыть</button>
+      <button class="btn btn-primary" type="button" onclick="closeModal(); openOrderForm(${order.id})">✏️ Редактировать</button>
     </div>
   `;
-  
-  document.getElementById('modal-sheet').innerHTML = modalContent;
-  document.getElementById('modal').removeAttribute('hidden');
+
+  openModal(modalContent);
 }
 
+// Окно этапа
 function openStageModal(orderId, stageId) {
   const order = AppData.orders.find(o => o.id === orderId);
+  if (!order) return;
   const stage = order.stages.find(s => s.id === stageId);
-  
+  if (!stage) return;
+
+  const checklist = [
+    'Проверить комплектацию',
+    'Загрузить фото этапа',
+    'Уведомить клиента'
+  ];
+
   const modalContent = `
-    <div class="modal-header">
-      <h2>Этап: ${stage.name}</h2>
-      <button class="modal-close" onclick="closeModal()">✕</button>
-    </div>
-    
-    <div class="stage-detail">
-      <div class="detail-section">
-        <p><strong>Заказ:</strong> ${order.number} — ${order.client}</p>
-        <p><strong>Ответственный:</strong> ${stage.responsible || 'Не назначен'}</p>
-        ${stage.deadline ? `<p><strong>Дедлайн:</strong> ${formatDate(stage.deadline)}</p>` : ''}
-        ${stage.date ? `<p><strong>Завершен:</strong> ${formatDate(stage.date)}</p>` : ''}
+    <div class="dlg-head">
+      <div>
+        <div class="dlg-title">Этап ${stage.id}. ${escapeAttr(stage.name)}</div>
+        <div class="dlg-sub">Заказ ${escapeAttr(order.number)} — ${escapeAttr(order.client)}</div>
       </div>
-      
-      ${!stage.done ? `
+      <button class="dlg-close" type="button" aria-label="Закрыть">✕</button>
+    </div>
+
+    <div class="dlg-body">
+      <div class="stage-detail">
         <div class="detail-section">
-          <h3>✅ Чек-лист</h3>
-          <div class="checklist">
-            <label><input type="checkbox"> Проверить комплектацию</label>
-            <label><input type="checkbox"> Загрузить фото</label>
-            <label><input type="checkbox"> Уведомить клиента</label>
+          <p><strong>Ответственный:</strong> ${escapeAttr(stage.responsible || 'Не назначен')}</p>
+          ${stage.deadline ? `<p><strong>Дедлайн:</strong> ${formatDate(stage.deadline)}</p>` : ''}
+          ${stage.date ? `<p><strong>Завершён:</strong> ${formatDate(stage.date)}</p>` : ''}
+        </div>
+
+        ${!stage.done ? `
+          <div class="detail-section">
+            <h3>✅ Чек-лист</h3>
+            <div class="checklist">
+              ${checklist.map(item => `<label><input type="checkbox"> ${item}</label>`).join('')}
+            </div>
           </div>
-        </div>
-        
-        <div class="detail-section">
-          <h3>📸 Фото этапа</h3>
-          <input type="file" accept="image/*" multiple class="file-input">
-          <p class="hint">Добавьте фото для подтверждения выполнения</p>
-        </div>
-        
-        <div class="modal-actions">
-          <button class="btn btn-success" onclick="completeStage(${orderId}, ${stageId})">✅ Закрыть этап</button>
-          <button class="btn btn-secondary" onclick="closeModal()">Отмена</button>
-        </div>
-      ` : `
-        <div class="stage-completed">
-          <div class="completed-icon">✅</div>
-          <p>Этап завершен ${formatDate(stage.date)}</p>
-        </div>
-      `}
+
+          <div class="detail-section">
+            <h3>📸 Фото этапа</h3>
+            <input type="file" accept="image/*" multiple class="file-input" onchange="showFileNames(this)">
+            <p class="hint" id="stage-files">Добавьте фото для подтверждения выполнения</p>
+          </div>
+        ` : `
+          <div class="stage-completed">
+            <div class="completed-icon">✅</div>
+            <p>Этап завершён ${formatDate(stage.date)}</p>
+          </div>
+        `}
+      </div>
+    </div>
+
+    <div class="dlg-foot">
+      <button class="btn btn-cancel" type="button" onclick="closeModal()">Отмена</button>
+      ${!stage.done ? `<button class="btn btn-success" type="button" onclick="completeStage(${order.id}, ${stage.id})">✅ Закрыть этап</button>` : ''}
     </div>
   `;
-  
-  document.getElementById('modal-sheet').innerHTML = modalContent;
-  document.getElementById('modal').removeAttribute('hidden');
+
+  openModal(modalContent);
 }
 
+// Показать имена выбранных файлов
+function showFileNames(input) {
+  const box = document.getElementById('stage-files');
+  if (!box) return;
+  const names = Array.from(input.files).map(f => f.name);
+  if (names.length) {
+    box.textContent = 'Выбрано файлов: ' + names.length;
+  }
+}
+
+// Закрыть этап и сдвинуть заказ дальше
 function completeStage(orderId, stageId) {
-  alert(`Этап ${stageId} заказа ${orderId} закрыт!`);
-  closeModal();
-  // Здесь будет логика сохранения
-}
+  const order = AppData.orders.find(o => o.id === orderId);
+  if (!order) return;
+  const stage = order.stages.find(s => s.id === stageId);
+  if (!stage) return;
 
-function closeModal() {
-  const modalOverlay = document.getElementById('modal-overlay');
-  const orderModal = document.getElementById('order-modal');
-  const stageModal = document.getElementById('stage-modal');
-  
-  if (modalOverlay) modalOverlay.classList.add('hidden');
-  if (orderModal) orderModal.classList.add('hidden');
-  if (stageModal) stageModal.classList.add('hidden');
+  stage.done = true;
+  stage.date = new Date().toISOString().split('T')[0];
+
+  const nextStage = order.stages.find(s => !s.done);
+  order.currentStage = nextStage ? nextStage.id : order.stages.length;
+
+  AppData.saveOrders();
+
+  openOrderCard(orderId);
+  refreshCurrentScreen();
+  showToast('Этап «' + stage.name + '» закрыт');
 }
 
 // Навигация
@@ -747,185 +815,200 @@ function attachOrdersEventListeners() {
   });
 }
 
-// Инициализация
-document.addEventListener('DOMContentLoaded', () => {
-  // Загружаем экран "Сегодня"
-  switchTab('today');
-  
-  // Обработчики вкладок
-  document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      switchTab(tab.dataset.tab);
-    });
-  });
-  
-  // Закрытие модалки по клику вне её
-  const modalOverlay = document.getElementById('modal-overlay');
-  if (modalOverlay) {
-    modalOverlay.addEventListener('click', closeModal);
-  }
-});
+// ================== ФОРМА ЗАКАЗА ==================
 
-// Открытие формы создания/редактирования заказа
+// Разметка одного поля формы
+function fieldHtml(o) {
+  const id = 'fld-' + o.name;
+  const reqMark = o.required ? ' <span class="req">*</span>' : '';
+
+  let input;
+  if (o.tag === 'textarea') {
+    input = `<textarea id="${id}" name="${o.name}" rows="3" ${o.required ? 'required' : ''}>${escapeAttr(o.value || '')}</textarea>`;
+  } else if (o.tag === 'select') {
+    input = `<select id="${id}" name="${o.name}">
+      ${o.options.map(opt => `<option value="${opt.value}" ${String(opt.value) === String(o.value) ? 'selected' : ''}>${escapeAttr(opt.label)}</option>`).join('')}
+    </select>`;
+  } else {
+    input = `<input id="${id}" type="${o.type || 'text'}" name="${o.name}" value="${escapeAttr(o.value || '')}"
+      ${o.required ? 'required' : ''}
+      ${o.placeholder ? `placeholder="${escapeAttr(o.placeholder)}"` : ''}
+      ${o.attrs || ''}>`;
+  }
+
+  return `
+    <div class="fg ${o.full ? 'fg-full' : ''}" data-label="${escapeAttr(o.label)}">
+      <label for="${id}">${escapeAttr(o.label)}${reqMark}</label>
+      ${input}
+      <div class="fg-error"></div>
+    </div>`;
+}
+
+// Открыть форму создания/редактирования заказа
 function openOrderForm(orderId = null) {
   const order = orderId ? AppData.orders.find(o => o.id === orderId) : null;
   const isEdit = !!order;
-  
-  const modalContent = `
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2>${isEdit ? '✏️ Редактирование заказа' : '➕ Новый заказ'}</h2>
-      </div>
-      
-      <form id="order-form">
-        <div class="form-grid">
-          <div class="form-group">
-            <label>Номер заказа *</label>
-            <input type="text" name="number" value="${order?.number || ''}" required>
-          </div>
-          
-          <div class="form-group">
-            <label>Менеджер *</label>
-            <input type="text" name="manager" value="${order?.manager || ''}" required>
-          </div>
-          
-          <div class="form-group">
-            <label>Имя клиента *</label>
-            <input type="text" name="firstName" value="${order?.client?.split(' ')[0] || ''}" required placeholder="Иван">
-          </div>
-          
-          <div class="form-group">
-            <label>Фамилия клиента *</label>
-            <input type="text" name="lastName" value="${order?.client?.split(' ')[1] || ''}" required placeholder="Иванов">
-          </div>
-          
-          <div class="form-group">
-            <label>Телефон *</label>
-            <input type="tel" name="phone" value="${order?.phone || ''}" required placeholder="+7 (___) ___-__-__">
-          </div>
-          
-          <div class="form-group full-width">
-            <label>Адрес *</label>
-            <input type="text" name="address" value="${order?.address || ''}" required>
-          </div>
-          
-          <div class="form-group">
-            <label>Город</label>
-            <input type="text" name="city" value="${order?.city || 'Москва'}">
-          </div>
-          
-          <div class="form-group">
-            <label>Дата монтажа *</label>
-            <input type="date" name="installDate" value="${order?.installDate || ''}" required>
-          </div>
-          
-          <div class="form-group">
-            <label>Название кухни</label>
-            <input type="text" name="kitchen" value="${order?.kitchen || ''}">
-          </div>
-          
-          <div class="form-group">
-            <label>Сумма заказа *</label>
-            <input type="number" name="price" value="${order?.price || ''}" required min="0" step="1000">
-          </div>
-          
-          <div class="form-group">
-            <label>Предоплата</label>
-            <input type="number" name="prepaid" value="${order?.prepaid || 0}" min="0" step="1000">
-          </div>
-          
-          <div class="form-group">
-            <label>Текущий этап</label>
-            <select name="currentStage">
-              ${AppData.getDefaultStages().map(stage => `
-                <option value="${stage.id}" ${order?.currentStage === stage.id ? 'selected' : ''}>
-                  ${stage.id}. ${stage.name}
-                </option>
-              `).join('')}
-            </select>
-          </div>
-          
-          <div class="form-group full-width">
-            <label>Примечания</label>
-            <textarea name="notes" rows="3">${order?.notes || ''}</textarea>
-          </div>
-        </div>
-        
-        <div class="modal-footer">
-          <button type="button" class="btn btn-cancel">Отмена</button>
-          <button type="submit" class="btn btn-primary">${isEdit ? 'Сохранить' : 'Создать заказ'}</button>
-        </div>
-      </form>
+
+  const parts = (order && order.client ? order.client : '').split(' ');
+  const firstName = parts[0] || '';
+  const lastName = parts.slice(1).join(' ') || '';
+
+  const stageOptions = AppData.getDefaultStages().map(s => ({
+    value: s.id,
+    label: s.id + '. ' + s.name
+  }));
+
+  const html = `
+    <div class="dlg-head">
+      <div class="dlg-title">${isEdit ? '✏️ Редактирование заказа' : '➕ Новый заказ'}</div>
+      <button class="dlg-close" type="button" aria-label="Закрыть">✕</button>
     </div>
+
+    <form id="order-form" class="dlg-form" novalidate>
+      <div class="dlg-body">
+        <div class="form-error-banner" id="form-error-banner" hidden>Заполните отмеченные поля</div>
+
+        <div class="form-grid">
+          ${fieldHtml({ name: 'number', label: 'Номер заказа', value: order ? order.number : '', required: true, placeholder: 'Например 24-1300' })}
+          ${fieldHtml({ name: 'manager', label: 'Менеджер', value: order ? order.manager : '', required: true, placeholder: 'Анна' })}
+          ${fieldHtml({ name: 'firstName', label: 'Имя клиента', value: firstName, required: true })}
+          ${fieldHtml({ name: 'lastName', label: 'Фамилия клиента', value: lastName, required: true })}
+          ${fieldHtml({ name: 'phone', label: 'Телефон', type: 'tel', value: order ? order.phone : '', required: true, placeholder: '+7 (999) 123-45-67' })}
+          ${fieldHtml({ name: 'address', label: 'Адрес', value: order ? order.address : '', required: true, full: true, placeholder: 'Улица, дом, квартира' })}
+          ${fieldHtml({ name: 'city', label: 'Город', value: order ? order.city : 'Москва' })}
+          ${fieldHtml({ name: 'installDate', label: 'Дата монтажа', type: 'date', value: order ? order.installDate : '', required: true })}
+          ${fieldHtml({ name: 'kitchen', label: 'Название кухни', value: order ? order.kitchen : '' })}
+          ${fieldHtml({ name: 'price', label: 'Сумма заказа, ₽', type: 'number', value: order ? order.price : '', required: true, attrs: 'min="0" step="1000" inputmode="numeric"' })}
+          ${fieldHtml({ name: 'prepaid', label: 'Предоплата, ₽', type: 'number', value: order ? order.prepaid : 0, attrs: 'min="0" step="1000" inputmode="numeric"' })}
+          ${fieldHtml({ name: 'currentStage', label: 'Текущий этап', tag: 'select', value: order ? order.currentStage : 1, options: stageOptions })}
+          ${fieldHtml({ name: 'notes', label: 'Примечания', tag: 'textarea', value: order ? order.notes : '', full: true })}
+        </div>
+      </div>
+
+      <div class="dlg-foot">
+        <button type="button" class="btn btn-cancel">Отмена</button>
+        <button type="submit" class="btn btn-primary">${isEdit ? 'Сохранить' : 'Создать заказ'}</button>
+      </div>
+    </form>
   `;
-  
-  const modal = document.getElementById('order-modal');
-  modal.innerHTML = modalContent;
-  modal.classList.remove('hidden');
-  document.getElementById('modal-overlay').classList.remove('hidden');
-  
-  // Прикрепляем обработчики для формы
-  const form = modal.querySelector('form');
-  if (form) {
-    form.addEventListener('submit', (e) => saveOrder(e, orderId));
-  }
-  
-  // Кнопка отмены
-  const btnCancel = modal.querySelector('.btn-cancel');
-  if (btnCancel) {
-    btnCancel.addEventListener('click', closeModal);
-  }
-}
 
-// Сохранение заказа
-function saveOrder(event, orderId) {
-  event.preventDefault();
-  const form = event.target;
-  const formData = new FormData(form);
-  
-  // Объединяем имя и фамилию
-  const firstName = formData.get('firstName') || '';
-  const lastName = formData.get('lastName') || '';
-  const client = `${firstName} ${lastName}`.trim();
-  
-  const orderData = {
-    number: formData.get('number'),
-    client: client,
-    phone: formData.get('phone'),
-    address: formData.get('address'),
-    city: formData.get('city') || 'Москва',
-    manager: formData.get('manager'),
-    installDate: formData.get('installDate'),
-    deadline: calculateDeadline(formData.get('installDate')),
-    price: parseInt(formData.get('price')) || 0,
-    prepaid: parseInt(formData.get('prepaid')) || 0,
-    kitchen: formData.get('kitchen') || '',
-    currentStage: parseInt(formData.get('currentStage')) || 1,
-    status: 'normal',
-    notes: formData.get('notes') || '',
-    coords: [55.751244, 37.618423] // По умолчанию Москва
-  };
-  
-  if (orderId) {
-    // Обновление существующего заказа
-    const existingOrder = AppData.orders.find(o => o.id === orderId);
-    if (existingOrder) {
-      orderData.stages = existingOrder.stages;
-      orderData.readiness = existingOrder.readiness;
-      AppData.updateOrder(orderId, orderData);
+  openModal(html);
+
+  const form = document.getElementById('order-form');
+  if (!form) return;
+
+  const cancelBtn = form.querySelector('.btn-cancel');
+  if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+  // Сбрасываем ошибку при вводе
+  form.addEventListener('input', (e) => {
+    const fg = e.target.closest('.fg');
+    if (!fg || !fg.classList.contains('has-error')) return;
+
+    fg.classList.remove('has-error');
+    const errEl = fg.querySelector('.fg-error');
+    if (errEl) errEl.textContent = '';
+
+    if (!form.querySelector('.fg.has-error')) {
+      const banner = form.querySelector('#form-error-banner');
+      if (banner) banner.hidden = true;
     }
-  } else {
-    // Создание нового заказа
-    AppData.addOrder(orderData);
-  }
-  
-  closeModal();
-  switchTab('orders'); // Обновляем список заказов
+  });
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!validateOrderForm(form)) return;
+    saveOrder(form, orderId);
+  });
+
+  const firstInput = form.querySelector('input');
+  if (firstInput) firstInput.focus({ preventScroll: true });
 }
 
-// Вычисление дедлайна (день до монтажа)
+// Проверка формы перед сохранением
+function validateOrderForm(form) {
+  let firstInvalid = null;
+
+  form.querySelectorAll('.fg').forEach(fg => {
+    const input = fg.querySelector('input, select, textarea');
+    if (!input) return;
+
+    const label = fg.dataset.label || 'поле';
+    const value = (input.value || '').trim();
+    let error = '';
+
+    if (input.hasAttribute('required') && !value) {
+      error = 'Заполните поле «' + label + '»';
+    } else if (input.type === 'tel' && value.replace(/\D/g, '').length < 10) {
+      error = 'Телефон должен содержать минимум 10 цифр';
+    } else if (input.type === 'number' && value !== '' && Number(value) < 0) {
+      error = 'Значение не может быть отрицательным';
+    }
+
+    fg.classList.toggle('has-error', !!error);
+    const errEl = fg.querySelector('.fg-error');
+    if (errEl) errEl.textContent = error;
+
+    if (error && !firstInvalid) firstInvalid = fg;
+  });
+
+  const banner = form.querySelector('#form-error-banner');
+  if (banner) banner.hidden = !firstInvalid;
+
+  if (firstInvalid) {
+    firstInvalid.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const input = firstInvalid.querySelector('input, select, textarea');
+    if (input) input.focus({ preventScroll: true });
+    showToast('Заполните обязательные поля');
+  }
+
+  return !firstInvalid;
+}
+
+// Сохранение заказа из формы
+function saveOrder(form, orderId) {
+  const fd = new FormData(form);
+
+  const firstName = (fd.get('firstName') || '').trim();
+  const lastName = (fd.get('lastName') || '').trim();
+  const installDate = fd.get('installDate') || '';
+
+  const orderData = {
+    number: (fd.get('number') || '').trim(),
+    client: (firstName + ' ' + lastName).trim(),
+    phone: (fd.get('phone') || '').trim(),
+    address: (fd.get('address') || '').trim(),
+    city: (fd.get('city') || '').trim() || 'Москва',
+    manager: (fd.get('manager') || '').trim(),
+    installDate: installDate,
+    deadline: calculateDeadline(installDate),
+    price: Number(fd.get('price')) || 0,
+    prepaid: Number(fd.get('prepaid')) || 0,
+    kitchen: (fd.get('kitchen') || '').trim(),
+    currentStage: Number(fd.get('currentStage')) || 1,
+    notes: (fd.get('notes') || '').trim()
+  };
+
+  if (orderId) {
+    AppData.updateOrder(orderId, orderData);
+    closeModal();
+    refreshCurrentScreen();
+    showToast('Заказ ' + orderData.number + ' сохранён');
+  } else {
+    orderData.status = 'ok';
+    orderData.coords = [55.751244, 37.618423];
+    const created = AppData.addOrder(orderData);
+    closeModal();
+    switchTab('orders');
+    showToast('Заказ ' + created.number + ' создан');
+  }
+}
+
+// Дедлайн — день перед монтажом
 function calculateDeadline(installDate) {
+  if (!installDate) return '';
   const date = new Date(installDate);
+  if (isNaN(date.getTime())) return '';
   date.setDate(date.getDate() - 1);
   return date.toISOString().split('T')[0];
 }
@@ -933,46 +1016,65 @@ function calculateDeadline(installDate) {
 // Удаление заказа с подтверждением
 function deleteOrderConfirm(orderId) {
   const order = AppData.orders.find(o => o.id === orderId);
-  if (confirm(`Удалить заказ ${order.number} (${order.client})?`)) {
+  if (!order) return;
+
+  if (confirm('Удалить заказ ' + order.number + ' (' + order.client + ')?')) {
     AppData.deleteOrder(orderId);
-    switchTab('orders'); // Обновляем список
+    switchTab('orders');
+    showToast('Заказ ' + order.number + ' удалён');
   }
 }
 
-// Закрытие модального окна
-function closeModal() {
-  document.getElementById('order-modal').classList.add('hidden');
-  document.getElementById('stage-modal').classList.add('hidden');
-  document.getElementById('modal-overlay').classList.add('hidden');
-}
-
-// Фильтрация заказов по поиску
+// Поиск по таблице заказов
 function filterOrders(searchText) {
-  const rows = document.querySelectorAll('#orders-table-container tbody tr');
-  const search = searchText.toLowerCase();
-  
+  const rows = document.querySelectorAll('#orders-table-body tr');
+  const search = (searchText || '').toLowerCase();
+
   rows.forEach(row => {
-    const text = row.textContent.toLowerCase();
-    row.style.display = text.includes(search) ? '' : 'none';
+    row.style.display = row.textContent.toLowerCase().includes(search) ? '' : 'none';
   });
 }
 
-// Фильтрация заказов по статусу
+// Фильтр по статусу
 function filterOrdersByStatus(status) {
   if (status === 'Все заказы') {
     switchTab('orders');
     return;
   }
-  
-  const rows = document.querySelectorAll('#orders-table-container tbody tr');
+
+  const rows = document.querySelectorAll('#orders-table-body tr');
   rows.forEach(row => {
-    const statusText = row.querySelector('td:nth-child(3)').textContent.toLowerCase();
+    const rowStatus = row.dataset.status || '';
     let show = false;
-    
-    if (status === 'Просрочки' && statusText.includes('просрочка')) show = true;
-    if (status === 'Риски' && statusText.includes('риск')) show = true;
-    if (status === 'В работе' && (statusText.includes('норма') || statusText.includes('монтаж'))) show = true;
-    
+
+    if (status === 'Просрочки' && rowStatus === 'overdue') show = true;
+    if (status === 'Риски' && rowStatus === 'risk') show = true;
+    if (status === 'В работе' && (rowStatus === 'ok' || rowStatus === 'install' || rowStatus === 'normal')) show = true;
+
     row.style.display = show ? '' : 'none';
   });
 }
+
+// Инициализация приложения
+document.addEventListener('DOMContentLoaded', () => {
+  switchTab('today');
+
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+
+  // Закрытие окна по клику на затемнённый фон
+  const overlay = document.getElementById('modal-overlay');
+  if (overlay) {
+    overlay.addEventListener('mousedown', (e) => {
+      if (e.target === overlay) closeModal();
+    });
+  }
+
+  // Закрытие по Escape
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const ov = document.getElementById('modal-overlay');
+    if (ov && !ov.classList.contains('hidden')) closeModal();
+  });
+});
