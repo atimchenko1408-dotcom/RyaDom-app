@@ -1,29 +1,39 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f2937">
-<title>РЯДОМ — система управления заказами</title>
-<link rel="stylesheet" href="styles.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Система управления заказами</title>
+    <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="app">
-  <main id="screen" class="screen"></main>
-
-  <nav class="tabbar" id="tabbar">
-    <button class="tab active" data-tab="today">Сегодня</button>
-    <button class="tab" data-tab="orders">Заказы</button>
-    <button class="tab" data-tab="map">Карта</button>
-    <button class="tab" data-tab="load">Загрузка</button>
-    <button class="tab" data-tab="cases">Кейсы</button>
-  </nav>
-</div>
-
-<div class="modal" id="modal" hidden>
-  <div class="modal-sheet" id="modal-sheet"></div>
-</div>
-
-<script src="app.js"></script>
+    <div class="app">
+        <header>
+            <h1>🔧 Управление производством</h1>
+            <div class="header-info">
+                <span id="current-date"></span>
+                <span class="user-info">👤 Менеджер</span>
+            </div>
+        </header>
+        
+        <nav class="tabs">
+            <button class="tab active" data-tab="today">📋 Сегодня</button>
+            <button class="tab" data-tab="orders">📦 Заказы</button>
+            <button class="tab" data-tab="map">🗺️ Карта</button>
+            <button class="tab" data-tab="load">⚙️ Загрузка</button>
+            <button class="tab" data-tab="cases">🎨 Кейсы</button>
+        </nav>
+        
+        <main id="content">
+            <!-- Контент будет загружаться динамически -->
+        </main>
+    </div>
+    
+    <!-- Модальные окна -->
+    <div id="modal-overlay" class="modal-overlay hidden"></div>
+    <div id="order-modal" class="modal hidden"></div>
+    <div id="stage-modal" class="modal hidden"></div>
+    
+    <script src="app.js"></script>
 </body>
 </html>
