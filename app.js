@@ -324,12 +324,12 @@ function renderOrdersScreen() {
     <div class="orders-screen">
       <div class="screen-header">
         <h2>📦 Реестр заказов</h2>
-        <button class="btn btn-primary" onclick="openOrderForm()">+ Новый заказ</button>
+        <button class="btn btn-primary" id="btn-new-order">+ Новый заказ</button>
       </div>
       
       <div class="filters">
-        <input type="search" placeholder="🔍 Поиск по номеру, клиенту..." class="search-input" oninput="filterOrders(this.value)">
-        <select class="filter-select" onchange="filterOrdersByStatus(this.value)">
+        <input type="search" id="order-search" placeholder="🔍 Поиск по номеру, клиенту..." class="search-input">
+        <select class="filter-select" id="order-filter">
           <option>Все заказы</option>
           <option>Просрочки</option>
           <option>Риски</option>
@@ -351,19 +351,19 @@ function renderOrdersScreen() {
               <th>Действия</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody id="orders-table-body">
             ${AppData.orders.map(order => `
-              <tr class="clickable">
-                <td onclick="openOrderCard(${order.id})"><strong>${order.number}</strong></td>
-                <td onclick="openOrderCard(${order.id})">${order.client}</td>
-                <td onclick="openOrderCard(${order.id})">${getStatusBadge(order.status)}</td>
-                <td onclick="openOrderCard(${order.id})">${order.stages[order.currentStage - 1].name} (${order.currentStage}/${order.stages.length})</td>
-                <td onclick="openOrderCard(${order.id})">${formatDate(order.installDate)}</td>
-                <td onclick="openOrderCard(${order.id})">${formatMoney(order.price)}</td>
-                <td onclick="openOrderCard(${order.id})">${order.manager}</td>
+              <tr class="clickable" data-order-id="${order.id}">
+                <td><strong>${order.number}</strong></td>
+                <td>${order.client}</td>
+                <td>${getStatusBadge(order.status)}</td>
+                <td>${order.stages[order.currentStage - 1].name} (${order.currentStage}/${order.stages.length})</td>
+                <td>${formatDate(order.installDate)}</td>
+                <td>${formatMoney(order.price)}</td>
+                <td>${order.manager}</td>
                 <td>
-                  <button class="btn btn-sm" onclick="event.stopPropagation(); openOrderForm(${order.id})" title="Редактировать">✏️</button>
-                  <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteOrderConfirm(${order.id})" title="Удалить">🗑️</button>
+                  <button class="btn btn-sm btn-edit" data-order-id="${order.id}" title="Редактировать">✏️</button>
+                  <button class="btn btn-sm btn-danger btn-delete" data-order-id="${order.id}" title="Удалить">🗑️</button>
                 </td>
               </tr>
             `).join('')}
@@ -653,12 +653,18 @@ function completeStage(orderId, stageId) {
 }
 
 function closeModal() {
-  document.getElementById('modal').setAttribute('hidden', '');
+  const modalOverlay = document.getElementById('modal-overlay');
+  const orderModal = document.getElementById('order-modal');
+  const stageModal = document.getElementById('stage-modal');
+  
+  if (modalOverlay) modalOverlay.classList.add('hidden');
+  if (orderModal) orderModal.classList.add('hidden');
+  if (stageModal) stageModal.classList.add('hidden');
 }
 
 // Навигация
 function switchTab(tabName) {
-  const content = document.getElementById('screen');
+  const content = document.getElementById('content');
   
   switch(tabName) {
     case 'today':
@@ -666,6 +672,7 @@ function switchTab(tabName) {
       break;
     case 'orders':
       content.innerHTML = renderOrdersScreen();
+      attachOrdersEventListeners();
       break;
     case 'map':
       content.innerHTML = renderMapScreen();
@@ -681,6 +688,62 @@ function switchTab(tabName) {
   // Обновляем активную вкладку
   document.querySelectorAll('.tab').forEach(tab => {
     tab.classList.toggle('active', tab.dataset.tab === tabName);
+  });
+  
+  // Обновляем дату
+  const dateEl = document.getElementById('current-date');
+  if (dateEl) {
+    const today = new Date();
+    dateEl.textContent = formatDate(today.toISOString().split('T')[0]);
+  }
+}
+
+// Прикрепляем обработчики событий для экрана заказов
+function attachOrdersEventListeners() {
+  // Кнопка "Новый заказ"
+  const btnNew = document.getElementById('btn-new-order');
+  if (btnNew) {
+    btnNew.addEventListener('click', () => openOrderForm());
+  }
+  
+  // Поиск
+  const searchInput = document.getElementById('order-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => filterOrders(e.target.value));
+  }
+  
+  // Фильтр по статусу
+  const filterSelect = document.getElementById('order-filter');
+  if (filterSelect) {
+    filterSelect.addEventListener('change', (e) => filterOrdersByStatus(e.target.value));
+  }
+  
+  // Клик по строке таблицы (открытие карточки)
+  document.querySelectorAll('#orders-table-body tr').forEach(row => {
+    row.addEventListener('click', (e) => {
+      // Игнорируем клик если это кнопка
+      if (e.target.closest('button')) return;
+      const orderId = parseInt(row.dataset.orderId);
+      openOrderCard(orderId);
+    });
+  });
+  
+  // Кнопки редактирования
+  document.querySelectorAll('.btn-edit').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const orderId = parseInt(btn.dataset.orderId);
+      openOrderForm(orderId);
+    });
+  });
+  
+  // Кнопки удаления
+  document.querySelectorAll('.btn-delete').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const orderId = parseInt(btn.dataset.orderId);
+      deleteOrderConfirm(orderId);
+    });
   });
 }
 
@@ -785,7 +848,7 @@ function openOrderForm(orderId = null) {
         </div>
         
         <div class="modal-footer">
-          <button type="button" class="btn" onclick="closeModal()">Отмена</button>
+          <button type="button" class="btn btn-cancel">Отмена</button>
           <button type="submit" class="btn btn-primary">${isEdit ? 'Сохранить' : 'Создать заказ'}</button>
         </div>
       </form>
@@ -796,6 +859,18 @@ function openOrderForm(orderId = null) {
   modal.innerHTML = modalContent;
   modal.classList.remove('hidden');
   document.getElementById('modal-overlay').classList.remove('hidden');
+  
+  // Прикрепляем обработчики для формы
+  const form = modal.querySelector('form');
+  if (form) {
+    form.addEventListener('submit', (e) => saveOrder(e, orderId));
+  }
+  
+  // Кнопка отмены
+  const btnCancel = modal.querySelector('.btn-cancel');
+  if (btnCancel) {
+    btnCancel.addEventListener('click', closeModal);
+  }
 }
 
 // Сохранение заказа
