@@ -775,10 +775,9 @@ function openOrderForm(orderId = null) {
     <div class="modal-content">
       <div class="modal-header">
         <h2>${isEdit ? '✏️ Редактирование заказа' : '➕ Новый заказ'}</h2>
-        <button class="close-btn" onclick="closeModal()">✕</button>
       </div>
       
-      <form id="order-form" onsubmit="saveOrder(event, ${orderId})">
+      <form id="order-form">
         <div class="form-grid">
           <div class="form-group">
             <label>Номер заказа *</label>
@@ -791,8 +790,13 @@ function openOrderForm(orderId = null) {
           </div>
           
           <div class="form-group">
-            <label>ФИО клиента *</label>
-            <input type="text" name="client" value="${order?.client || ''}" required>
+            <label>Имя клиента *</label>
+            <input type="text" name="firstName" value="${order?.client?.split(' ')[0] || ''}" required placeholder="Иван">
+          </div>
+          
+          <div class="form-group">
+            <label>Фамилия клиента *</label>
+            <input type="text" name="lastName" value="${order?.client?.split(' ')[1] || ''}" required placeholder="Иванов">
           </div>
           
           <div class="form-group">
@@ -879,30 +883,37 @@ function saveOrder(event, orderId) {
   const form = event.target;
   const formData = new FormData(form);
   
+  // Объединяем имя и фамилию
+  const firstName = formData.get('firstName') || '';
+  const lastName = formData.get('lastName') || '';
+  const client = `${firstName} ${lastName}`.trim();
+  
   const orderData = {
     number: formData.get('number'),
-    client: formData.get('client'),
+    client: client,
     phone: formData.get('phone'),
     address: formData.get('address'),
-    city: formData.get('city'),
+    city: formData.get('city') || 'Москва',
     manager: formData.get('manager'),
     installDate: formData.get('installDate'),
     deadline: calculateDeadline(formData.get('installDate')),
-    price: parseInt(formData.get('price')),
-    prepaid: parseInt(formData.get('prepaid')),
-    kitchen: formData.get('kitchen'),
-    currentStage: parseInt(formData.get('currentStage')),
+    price: parseInt(formData.get('price')) || 0,
+    prepaid: parseInt(formData.get('prepaid')) || 0,
+    kitchen: formData.get('kitchen') || '',
+    currentStage: parseInt(formData.get('currentStage')) || 1,
     status: 'normal',
-    notes: formData.get('notes'),
-    coords: [55.751244, 37.618423] // По умолчанию Москва, можно добавить геокодирование
+    notes: formData.get('notes') || '',
+    coords: [55.751244, 37.618423] // По умолчанию Москва
   };
   
   if (orderId) {
     // Обновление существующего заказа
     const existingOrder = AppData.orders.find(o => o.id === orderId);
-    orderData.stages = existingOrder.stages;
-    orderData.readiness = existingOrder.readiness;
-    AppData.updateOrder(orderId, orderData);
+    if (existingOrder) {
+      orderData.stages = existingOrder.stages;
+      orderData.readiness = existingOrder.readiness;
+      AppData.updateOrder(orderId, orderData);
+    }
   } else {
     // Создание нового заказа
     AppData.addOrder(orderData);
