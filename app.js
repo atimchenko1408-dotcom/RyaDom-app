@@ -23,7 +23,7 @@ const AppData = {
       stages: this.getDefaultStages(),
       readiness: { design: 0, production: 0, logistics: 0, install: 0 }
     };
-    this.orders.push(newOrder);
+    newOrder.stages.forEach(x=>x.done=x.id<newOrder.currentStage);record(newOrder,'Заказ создан');this.orders.push(newOrder);
     this.saveOrders();
     return newOrder;
   },
@@ -32,7 +32,7 @@ const AppData = {
   updateOrder(id, updates) {
     const index = this.orders.findIndex(o => o.id === id);
     if (index !== -1) {
-      this.orders[index] = { ...this.orders[index], ...updates };
+      const old=this.orders[index]; const logs=[];const labels={number:'Номер',client:'Клиент',phone:'Телефон',address:'Адрес',city:'Город',manager:'Менеджер',installDate:'Дата монтажа',price:'Сумма',prepaid:'Предоплата',kitchen:'Изделие',currentStage:'Этап',notes:'Примечание'}; for(const k of Object.keys(labels))if(k in updates && String(old[k]??'')!==String(updates[k]??''))logs.push(labels[k]+': '+(old[k]??'—')+' → '+updates[k]);if(logs.length)record(old,logs.join('; '));if(updates.currentStage && old.currentStage!==updates.currentStage)old.stages.forEach(x=>{x.done=x.id<updates.currentStage;if(!x.done)delete x.date});this.orders[index] = { ...old, ...updates };
       this.saveOrders();
       return this.orders[index];
     }
@@ -185,29 +185,19 @@ const AppData = {
 AppData.orders = AppData.loadOrders();
 
 // Вспомогательные функции
-function formatDate(dateStr) {
-  if (!dateStr) return "";
-  const date = new Date(dateStr);
-  const day = String(date.getDate()).padStart(2, '0');
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  return `${day}.${month}`;
-}
-
+function localDay(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+function formatDate(v){return v ? v.split('-').reverse().join('.') : '—'}
+function activeStep(o){return o.stages.find(x=>x.id===o.currentStage && !x.done)||o.stages.find(x=>!x.done)}
+function due(o){return activeStep(o)?.deadline || o.installDate}
+function statusOf(o,t=localDay()){if(!activeStep(o))return 'done';if(o.installDate===t)return 'install';if([due(o),o.installDate].some(d=>d && d<t))return 'overdue';return daysUntil(due(o),t)<=2?'risk':'ok'}
+function record(o,text){(o.history ||= []).push({at:new Date().toISOString(),text})}
 function formatMoney(amount) {
   return new Intl.NumberFormat('ru-RU').format(amount) + ' ₽';
 }
 
-function daysUntil(dateStr) {
-  const target = new Date(dateStr);
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  target.setHours(0, 0, 0, 0);
-  const diff = Math.ceil((target - now) / (1000 * 60 * 60 * 24));
-  return diff;
-}
-
+function daysUntil(d,t=localDay()){return d?(Date.parse(d)-Date.parse(t))/86400000:Infinity}
 function getStatusBadge(status) {
-  const badges = {
+  const badges = {done: '<span class="badge">Завершён</span>',
     overdue: '<span class="badge badge-danger">Просрочка</span>',
     risk: '<span class="badge badge-warning">Риск</span>',
     install: '<span class="badge badge-info">Монтаж</span>',
@@ -228,13 +218,13 @@ function renderTodayScreen() {
   return `
     <div class="today-screen">
       <div class="today-header">
-        <h2>📅 ${today}</h2>
+        <h2>${today}</h2>
         <p class="today-subtitle">Задачи и события</p>
       </div>
       
       ${overdueOrders.length > 0 ? `
       <div class="today-section">
-        <h3 class="section-title danger">🔴 Просрочки (${overdueOrders.length})</h3>
+        <h3 class="section-title danger">Просрочки (${overdueOrders.length})</h3>
         <div class="order-list">
           ${overdueOrders.map(order => `
             <div class="order-card overdue" onclick="openOrderCard(${order.id})">
@@ -245,7 +235,7 @@ function renderTodayScreen() {
               <div class="order-client">${order.client}</div>
               <div class="order-info">
                 <span>Этап: ${(order.stages[order.currentStage - 1] || order.stages[0]).name}</span>
-                <span>Дедлайн: ${formatDate(order.deadline)}</span>
+                <span>Срок: ${formatDate(due(order))} · Монтаж: ${formatDate(order.installDate)}</span>
               </div>
               <div class="order-progress">
                 <div class="progress-bar">
@@ -261,7 +251,7 @@ function renderTodayScreen() {
       
       ${installOrders.length > 0 ? `
       <div class="today-section">
-        <h3 class="section-title info">🔧 Монтажи сегодня (${installOrders.length})</h3>
+        <h3 class="section-title info">Монтажи сегодня (${installOrders.length})</h3>
         <div class="order-list">
           ${installOrders.map(order => `
             <div class="order-card install" onclick="openOrderCard(${order.id})">
@@ -285,10 +275,10 @@ function renderTodayScreen() {
       
       ${riskOrders.length > 0 ? `
       <div class="today-section">
-        <h3 class="section-title warning">⚠️ Риски (${riskOrders.length})</h3>
+        <h3 class="section-title warning">Риски (${riskOrders.length})</h3>
         <div class="order-list">
           ${riskOrders.map(order => {
-            const daysLeft = daysUntil(order.deadline);
+            const daysLeft = daysUntil(order.installDate);
             return `
             <div class="order-card risk" onclick="openOrderCard(${order.id})">
               <div class="order-header">
@@ -323,7 +313,7 @@ function renderOrdersScreen() {
   return `
     <div class="orders-screen">
       <div class="screen-header">
-        <h2>📦 Реестр заказов</h2>
+        <h2>Реестр заказов</h2>
         <button class="btn btn-primary" id="btn-new-order">+ Новый заказ</button>
       </div>
       
@@ -379,7 +369,7 @@ function renderMapScreen() {
   return `
     <div class="map-screen">
       <div class="screen-header">
-        <h2>🗺️ Карта выездов</h2>
+        <h2>Карта выездов</h2>
         <div class="map-filters">
           <label><input type="checkbox" checked> Монтажи</label>
           <label><input type="checkbox" checked> Доставки</label>
@@ -415,7 +405,7 @@ function renderLoadScreen() {
   return `
     <div class="load-screen">
       <div class="screen-header">
-        <h2>⚙️ Загрузка цеха</h2>
+        <h2>Загрузка цеха</h2>
         <p class="subtitle">Процент использования мощностей по участкам</p>
       </div>
       
@@ -471,7 +461,7 @@ function renderCasesScreen() {
   return `
     <div class="cases-screen">
       <div class="screen-header">
-        <h2>🎨 Портфолио кухонь</h2>
+        <h2>Портфолио кухонь</h2>
         <button class="btn btn-primary" onclick="alert('Добавление кейса')">+ Добавить кейс</button>
       </div>
       
@@ -548,6 +538,8 @@ function openOrderCard(orderId) {
   const order = AppData.orders.find(o => o.id === orderId);
   if (!order) return;
 
+  order.status=statusOf(order);
+  const step=activeStep(order);
   const doneCount = order.stages.filter(s => s.done).length;
 
   const modalContent = `
@@ -562,7 +554,8 @@ function openOrderCard(orderId) {
     <div class="dlg-body">
       <div class="order-detail">
         <div class="detail-section">
-          <h3>👤 Клиент</h3>
+          <h3>Ближайшее действие</h3><p>${step ? 'Завершить этап «'+escapeAttr(step.name)+'»' : 'Работы завершены'}</p>${step ? `<p>Ответственный: ${escapeAttr(step.responsible || order.manager || 'не назначен')} · ${step.deadline?'Срок этапа':'Ориентир — монтаж'}: ${formatDate(due(order))}</p>`:''}
+          <details><summary>История изменений (${(order.history||[]).length})</summary>${(order.history||[]).slice().reverse().map(e=>`<p>${new Date(e.at).toLocaleString('ru-RU')} · ${escapeAttr(e.text)}</p>`).join('') || '<p>Изменения до версии 8 не записывались.</p>'}</details><h3>Клиент</h3>
           <p><strong>${escapeAttr(order.client)}</strong></p>
           <p>📞 ${escapeAttr(order.phone || '—')}</p>
           <p>📍 ${escapeAttr(order.address || '—')}, ${escapeAttr(order.city || '')}</p>
@@ -570,14 +563,14 @@ function openOrderCard(orderId) {
         </div>
 
         <div class="detail-section">
-          <h3>💰 Финансы</h3>
+          <h3>Финансы</h3>
           <p>Сумма: <strong>${formatMoney(order.price || 0)}</strong></p>
           <p>Предоплата: ${formatMoney(order.prepaid || 0)}</p>
           <p>К оплате: ${formatMoney((order.price || 0) - (order.prepaid || 0))}</p>
         </div>
 
         <div class="detail-section">
-          <h3>📊 Готовность по веткам</h3>
+          <h3>Готовность по веткам</h3>
           <div class="readiness-bars">
             <div class="readiness-item">
               <span>🎨 Дизайн</span>
@@ -603,7 +596,7 @@ function openOrderCard(orderId) {
         </div>
 
         <div class="detail-section">
-          <h3>📋 Этапы заказа (${doneCount} / ${order.stages.length})</h3>
+          <h3>Этапы заказа (${doneCount} / ${order.stages.length})</h3>
           <div class="stages-timeline">
             ${order.stages.map((stage, idx) => `
               <div class="stage-item ${stage.done ? 'done' : ''} ${idx === order.currentStage - 1 ? 'current' : ''}"
@@ -623,7 +616,7 @@ function openOrderCard(orderId) {
 
         ${order.notes ? `
         <div class="detail-section">
-          <h3>📝 Заметки</h3>
+          <h3>Заметки</h3>
           <p>${escapeAttr(order.notes)}</p>
         </div>
         ` : ''}
@@ -671,14 +664,14 @@ function openStageModal(orderId, stageId) {
 
         ${!stage.done ? `
           <div class="detail-section">
-            <h3>✅ Чек-лист</h3>
+            <h3>Чек-лист</h3>
             <div class="checklist">
               ${checklist.map(item => `<label><input type="checkbox"> ${item}</label>`).join('')}
             </div>
           </div>
 
           <div class="detail-section">
-            <h3>📸 Фото этапа</h3>
+            <h3>Фото этапа</h3>
             <input type="file" accept="image/*" multiple class="file-input" onchange="showFileNames(this)">
             <p class="hint" id="stage-files">Добавьте фото для подтверждения выполнения</p>
           </div>
@@ -718,7 +711,8 @@ function completeStage(orderId, stageId) {
   if (!stage) return;
 
   stage.done = true;
-  stage.date = new Date().toISOString().split('T')[0];
+  stage.date = localDay();
+  record(order,"Закрыт этап: " + stage.name);
 
   const nextStage = order.stages.find(s => !s.done);
   order.currentStage = nextStage ? nextStage.id : order.stages.length;
@@ -732,6 +726,7 @@ function completeStage(orderId, stageId) {
 
 // Навигация
 function switchTab(tabName) {
+  AppData.orders.forEach(o=>o.status=statusOf(o));
   const content = document.getElementById('content');
   
   switch(tabName) {
@@ -762,7 +757,7 @@ function switchTab(tabName) {
   const dateEl = document.getElementById('current-date');
   if (dateEl) {
     const today = new Date();
-    dateEl.textContent = formatDate(today.toISOString().split('T')[0]);
+    dateEl.textContent = formatDate(localDay(today));
   }
 }
 
@@ -892,13 +887,17 @@ function openOrderForm(orderId = null) {
     </form>
   `;
 
-  openModal(html);
-
+  // Редактор — обычная страница, без наложения и вложенной прокрутки.
+  closeModal();
+  const page = document.getElementById('content');
+  page.innerHTML = '<section class="order-editor">' + html + '</section>';
+  page.querySelector('.dlg-close').addEventListener('click', () => switchTab('orders'));
+  window.scrollTo(0, 0);
   const form = document.getElementById('order-form');
   if (!form) return;
 
   const cancelBtn = form.querySelector('.btn-cancel');
-  if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+  if (cancelBtn) cancelBtn.addEventListener('click', () => switchTab('orders'));
 
   // Сбрасываем ошибку при вводе
   form.addEventListener('input', (e) => {
@@ -1009,7 +1008,7 @@ function calculateDeadline(installDate) {
   if (!installDate) return '';
   const date = new Date(installDate);
   if (isNaN(date.getTime())) return '';
-  date.setDate(date.getDate() - 1);
+  date.setUTCDate(date.getUTCDate() - 1);
   return date.toISOString().split('T')[0];
 }
 
