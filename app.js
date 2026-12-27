@@ -1,5 +1,9 @@
 // Данные приложения
 const AppData = {
+  serverMode: false,
+  serverStatus: 'local',
+  lastServerJson: '',
+
   // Загрузка данных из localStorage или использование демо-данных
   loadOrders() {
     const saved = localStorage.getItem('orders');
@@ -25,6 +29,7 @@ const AppData = {
     };
     newOrder.stages.forEach(x=>x.done=x.id<newOrder.currentStage);record(newOrder,'Заказ создан');this.orders.push(newOrder);
     this.saveOrders();
+    this.serverCreate(newOrder);
     return newOrder;
   },
   
@@ -34,6 +39,7 @@ const AppData = {
     if (index !== -1) {
       const old=this.orders[index]; const logs=[];const labels={number:'Номер',client:'Клиент',phone:'Телефон',address:'Адрес',city:'Город',manager:'Менеджер',installDate:'Дата монтажа',price:'Сумма',prepaid:'Предоплата',kitchen:'Изделие',currentStage:'Этап',notes:'Примечание'}; for(const k of Object.keys(labels))if(k in updates && String(old[k]??'')!==String(updates[k]??''))logs.push(labels[k]+': '+(old[k]??'—')+' → '+updates[k]);if(logs.length)record(old,logs.join('; '));if(updates.currentStage && old.currentStage!==updates.currentStage)old.stages.forEach(x=>{x.done=x.id<updates.currentStage;if(!x.done)delete x.date});this.orders[index] = { ...old, ...updates };
       this.saveOrders();
+      this.serverUpdate(this.orders[index]);
       return this.orders[index];
     }
     return null;
@@ -43,6 +49,7 @@ const AppData = {
   deleteOrder(id) {
     this.orders = this.orders.filter(o => o.id !== id);
     this.saveOrders();
+    this.serverDelete(id);
   },
   
   // Получение этапов по умолчанию
@@ -180,6 +187,113 @@ const AppData = {
     { id: 3, title: "Loft черная с деревом", image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect fill='%23333' width='300' height='200'/%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' dy='.3em' fill='%23fff' font-family='sans-serif' font-size='16'%3ELoft%3C/text%3E%3C/svg%3E", price: "от 580 000 ₽" }
   ]
 };
+
+// Синхронизация с общим сервером (если приложение открыто через server.js)
+AppData.serverCreate = function (order) {
+  if (!this.serverMode) return;
+  fetch('api/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(order)
+  }).then(r => {
+    if (!r.ok) throw new Error('server');
+    return r.json();
+  }).then(saved => {
+    if (saved && saved.id && saved.id !== order.id) {
+      const local = this.orders.find(o => o.id === order.id);
+      if (local) {
+        local.id = saved.id;
+        this.saveOrders();
+        refreshCurrentScreen();
+      }
+    }
+  }).catch(() => showToast('Сервер недоступен — заказ сохранён локально'));
+};
+
+AppData.serverUpdate = function (order) {
+  if (!this.serverMode || !order) return;
+  fetch('api/orders/' + order.id, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(order)
+  }).catch(() => showToast('Сервер недоступен — изменения сохранены локально'));
+};
+
+AppData.serverDelete = function (id) {
+  if (!this.serverMode) return;
+  fetch('api/orders/' + id, { method: 'DELETE' })
+    .catch(() => showToast('Сервер недоступен — удаление не отправлено'));
+};
+
+AppData.serverImport = function (orders) {
+  if (!this.serverMode) return;
+  fetch('api/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orders })
+  }).catch(() => showToast('Сервер недоступен — импорт выполнен локально'));
+};
+
+AppData.refreshFromServer = async function () {
+  if (!this.serverMode) return false;
+  try {
+    const res = await fetch('api/orders', { cache: 'no-store' });
+    if (!res.ok) throw new Error('server');
+    const list = await res.json();
+    const json = JSON.stringify(list);
+    if (json === this.lastServerJson) return false;
+    this.lastServerJson = json;
+    this.orders = Array.isArray(list) ? list : [];
+    this.saveOrders();
+    return true;
+  } catch (e) {
+    updateServerStatus(false);
+    return false;
+  }
+};
+
+AppData.initServerConnection = async function () {
+  if (location.protocol === 'file:') {
+    updateServerStatus(false);
+    return;
+  }
+  try {
+    const health = await fetch('api/health', { cache: 'no-store' });
+    if (!health.ok) throw new Error('server');
+    this.serverMode = true;
+    const res = await fetch('api/orders', { cache: 'no-store' });
+    if (!res.ok) throw new Error('server');
+    const list = await res.json();
+    this.orders = Array.isArray(list) ? list : [];
+    this.lastServerJson = JSON.stringify(this.orders);
+    this.saveOrders();
+    updateServerStatus(true);
+    refreshCurrentScreen();
+
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      this.refreshFromServer().then(changed => {
+        if (!changed) return;
+        const modalOpen = !document.getElementById('modal-overlay').classList.contains('hidden');
+        const editorOpen = !!document.querySelector('.order-editor');
+        if (!modalOpen && !editorOpen) refreshCurrentScreen();
+      });
+    }, 15000);
+  } catch (e) {
+    this.serverMode = false;
+    updateServerStatus(false);
+  }
+};
+
+function updateServerStatus(connected) {
+  const el = document.getElementById('server-status');
+  if (!el) return;
+  el.textContent = connected ? 'Общий сервер' : 'Локально';
+  el.classList.toggle('online', connected);
+  el.title = connected
+    ? 'Данные синхронизируются с сервером на ноутбуке'
+    : 'Данные хранятся только в этом браузере';
+}
 
 // Инициализация данных при загрузке
 AppData.orders = AppData.loadOrders();
@@ -380,7 +494,12 @@ function renderOrdersScreen() {
     <div class="orders-screen">
       <div class="screen-header">
         <h2>Реестр заказов</h2>
-        <button class="btn btn-primary" id="btn-new-order">+ Новый заказ</button>
+        <div class="screen-actions">
+          <button class="btn btn-secondary" id="btn-export-orders" type="button">Экспорт</button>
+          <button class="btn btn-secondary" id="btn-import-orders" type="button">Импорт</button>
+          <input type="file" id="import-orders-file" accept=".json,application/json" hidden>
+          <button class="btn btn-primary" id="btn-new-order" type="button">+ Новый заказ</button>
+        </div>
       </div>
       
       <div class="filters">
@@ -785,6 +904,7 @@ function completeStage(orderId, stageId) {
   order.currentStage = nextStage ? nextStage.id : order.stages.length;
 
   AppData.saveOrders();
+  AppData.serverUpdate(order);
 
   openOrderCard(orderId);
   refreshCurrentScreen();
@@ -834,6 +954,20 @@ function attachOrdersEventListeners() {
   const btnNew = document.getElementById('btn-new-order');
   if (btnNew) {
     btnNew.addEventListener('click', () => openOrderForm());
+  }
+
+  const btnExport = document.getElementById('btn-export-orders');
+  if (btnExport) btnExport.addEventListener('click', exportOrders);
+
+  const btnImport = document.getElementById('btn-import-orders');
+  const importInput = document.getElementById('import-orders-file');
+  if (btnImport && importInput) {
+    btnImport.addEventListener('click', () => importInput.click());
+    importInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) importOrdersFile(file);
+      importInput.value = '';
+    });
   }
   
   // Поиск
@@ -1112,6 +1246,66 @@ function calculateDeadline(installDate) {
   return date.toISOString().split('T')[0];
 }
 
+// Экспорт всех заказов в JSON-файл
+function exportOrders() {
+  const payload = {
+    app: 'ryadom-production',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    orders: AppData.orders
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'orders-backup-' + localDay() + '.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast('Экспортировано заказов: ' + AppData.orders.length);
+}
+
+// Импорт заказов из JSON-файла
+function importOrdersFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result));
+      const list = Array.isArray(parsed) ? parsed : (parsed.orders || []);
+      if (!Array.isArray(list)) throw new Error('bad format');
+      const valid = list.filter(o => o && typeof o === 'object' && o.number);
+      if (!valid.length) throw new Error('empty');
+
+      if (!confirm('Импортировать ' + valid.length + ' заказов? Текущий список будет заменён.')) return;
+
+      const normalized = valid.map((o, idx) => ({
+        ...o,
+        id: Number(o.id) || idx + 1,
+        stages: Array.isArray(o.stages) && o.stages.length ? o.stages : AppData.getDefaultStages(),
+        readiness: o.readiness || { design: 0, production: 0, logistics: 0, install: 0 },
+        history: Array.isArray(o.history) ? o.history : []
+      }));
+      // Если id повторяются — перенумеровываем
+      const used = new Set();
+      normalized.forEach((o, idx) => {
+        while (used.has(o.id)) o.id++;
+        used.add(o.id);
+        if (!o.status) o.status = statusOf(o);
+      });
+
+      AppData.orders = normalized;
+      AppData.saveOrders();
+      AppData.serverImport(normalized);
+      switchTab('orders');
+      showToast('Импортировано заказов: ' + normalized.length);
+    } catch (e) {
+      showToast('Не удалось прочитать файл импорта');
+    }
+  };
+  reader.readAsText(file, 'utf-8');
+}
+
 // Удаление заказа с подтверждением
 function deleteOrderConfirm(orderId) {
   const order = AppData.orders.find(o => o.id === orderId);
@@ -1157,6 +1351,7 @@ function filterOrdersByStatus(status) {
 // Инициализация приложения
 document.addEventListener('DOMContentLoaded', () => {
   switchTab('today');
+  AppData.initServerConnection();
 
   document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => switchTab(tab.dataset.tab));

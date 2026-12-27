@@ -1363,3 +1363,61 @@ nav.tabs{position:fixed;inset:auto 0 0;z-index:120;display:grid;grid-template-co
     min-height: 46px;
   }
 }
+
+
+/* ================= v13: общий сервер и импорт/экспорт ================= */
+.screen-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.server-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid rgba(255,255,255,.28);
+  border-radius: 999px;
+  color: #d8e5dc;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.server-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b6c5bc;
+}
+
+.server-status.online {
+  color: #d7f2df;
+  border-color: rgba(146, 226, 174, .45);
+}
+
+.server-status.online::before {
+  background: #78d69a;
+  box-shadow: 0 0 0 3px rgba(120, 214, 154, .16);
+}
+
+@media (max-width: 680px) {
+  .screen-header {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .screen-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .screen-actions .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
