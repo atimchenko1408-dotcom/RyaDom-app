@@ -206,22 +206,83 @@ function getStatusBadge(status) {
   return badges[status] || badges.ok;
 }
 
+// Быстрые действия в карточках на экране «Сегодня»
+function quickActionsHtml(order) {
+  const step = activeStep(order);
+  return `
+    <div class="quick-actions" onclick="event.stopPropagation()">
+      <button class="qa-btn" type="button" onclick="callClient(${order.id})">Позвонить</button>
+      <button class="qa-btn" type="button" onclick="openRoute(${order.id})">Маршрут</button>
+      ${step ? `<button class="qa-btn qa-btn-primary" type="button" onclick="openNextStage(${order.id})">Закрыть этап</button>` : ''}
+    </div>`;
+}
+
+function callClient(orderId) {
+  const order = AppData.orders.find(o => o.id === orderId);
+  if (!order || !order.phone) {
+    showToast('Телефон клиента не указан');
+    return;
+  }
+  window.location.href = 'tel:' + order.phone.replace(/[^\d+]/g, '');
+}
+
+function openRoute(orderId) {
+  const order = AppData.orders.find(o => o.id === orderId);
+  const query = order ? [order.city, order.address].filter(Boolean).join(', ') : '';
+  if (!query) {
+    showToast('Адрес заказа не указан');
+    return;
+  }
+  window.open('https://yandex.ru/maps/?text=' + encodeURIComponent(query), '_blank', 'noopener');
+}
+
+function openNextStage(orderId) {
+  const order = AppData.orders.find(o => o.id === orderId);
+  if (!order) return;
+  const step = activeStep(order);
+  if (!step) {
+    showToast('Все этапы уже завершены');
+    return;
+  }
+  openStageModal(order.id, step.id);
+}
+
 // Экран "Сегодня"
 function renderTodayScreen() {
   const now = new Date();
   const today = now.toLocaleDateString('ru-RU', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  
+
   const overdueOrders = AppData.orders.filter(o => o.status === 'overdue');
   const installOrders = AppData.orders.filter(o => o.status === 'install');
   const riskOrders = AppData.orders.filter(o => o.status === 'risk');
-  
+  const activeOrders = AppData.orders.filter(o => activeStep(o));
+
   return `
     <div class="today-screen">
       <div class="today-header">
         <h2>${today}</h2>
         <p class="today-subtitle">Задачи и события</p>
       </div>
-      
+
+      <div class="today-stats">
+        <div class="stat-card stat-danger">
+          <span class="stat-value">${overdueOrders.length}</span>
+          <span class="stat-label">Просрочки</span>
+        </div>
+        <div class="stat-card stat-info">
+          <span class="stat-value">${installOrders.length}</span>
+          <span class="stat-label">Монтажи сегодня</span>
+        </div>
+        <div class="stat-card stat-warning">
+          <span class="stat-value">${riskOrders.length}</span>
+          <span class="stat-label">Риски</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-value">${activeOrders.length}</span>
+          <span class="stat-label">Заказов в работе</span>
+        </div>
+      </div>
+
       ${overdueOrders.length > 0 ? `
       <div class="today-section">
         <h3 class="section-title danger">Просрочки (${overdueOrders.length})</h3>
@@ -234,7 +295,7 @@ function renderTodayScreen() {
               </div>
               <div class="order-client">${order.client}</div>
               <div class="order-info">
-                <span>Этап: ${(order.stages[order.currentStage - 1] || order.stages[0]).name}</span>
+                <span>Этап: ${(activeStep(order) || order.stages[0]).name}</span>
                 <span>Срок: ${formatDate(due(order))} · Монтаж: ${formatDate(order.installDate)}</span>
               </div>
               <div class="order-progress">
@@ -243,17 +304,20 @@ function renderTodayScreen() {
                 </div>
                 <span class="progress-text">${order.currentStage} / ${order.stages.length}</span>
               </div>
+              ${quickActionsHtml(order)}
             </div>
           `).join('')}
         </div>
       </div>
       ` : ''}
-      
+
       ${installOrders.length > 0 ? `
       <div class="today-section">
         <h3 class="section-title info">Монтажи сегодня (${installOrders.length})</h3>
         <div class="order-list">
-          ${installOrders.map(order => `
+          ${installOrders.map(order => {
+            const installStage = order.stages.find(s => s.name === 'Монтаж');
+            return `
             <div class="order-card install" onclick="openOrderCard(${order.id})">
               <div class="order-header">
                 <span class="order-number">${order.number}</span>
@@ -262,17 +326,18 @@ function renderTodayScreen() {
               <div class="order-client">${order.client}</div>
               <div class="order-info">
                 <span>📍 ${order.address}</span>
-                <span>⏰ ${order.installDate}</span>
+                <span>📅 ${formatDate(order.installDate)}</span>
               </div>
               <div class="order-info">
-                <span>Монтажник: ${order.stages[8].responsible}</span>
+                <span>Монтажник: ${installStage && installStage.responsible ? installStage.responsible : 'не назначен'}</span>
               </div>
+              ${quickActionsHtml(order)}
             </div>
-          `).join('')}
+          `}).join('')}
         </div>
       </div>
       ` : ''}
-      
+
       ${riskOrders.length > 0 ? `
       <div class="today-section">
         <h3 class="section-title warning">Риски (${riskOrders.length})</h3>
@@ -287,16 +352,17 @@ function renderTodayScreen() {
               </div>
               <div class="order-client">${order.client}</div>
               <div class="order-info">
-                <span>До монтажа: ${daysLeft} дн.</span>
+                <span>До монтажа: ${Number.isFinite(daysLeft) ? daysLeft + ' дн.' : '—'}</span>
                 <span>Готовность: ${order.readiness.production}%</span>
               </div>
               ${order.notes ? `<div class="order-notes">💬 ${order.notes}</div>` : ''}
+              ${quickActionsHtml(order)}
             </div>
           `}).join('')}
         </div>
       </div>
       ` : ''}
-      
+
       ${overdueOrders.length === 0 && installOrders.length === 0 && riskOrders.length === 0 ? `
         <div class="empty-state">
           <div class="empty-icon">✅</div>
@@ -623,9 +689,10 @@ function openOrderCard(orderId) {
       </div>
     </div>
 
-    <div class="dlg-foot">
+    <div class="dlg-foot order-card-foot">
       <button class="btn btn-cancel" type="button" onclick="closeModal()">Закрыть</button>
       <button class="btn btn-primary" type="button" onclick="closeModal(); openOrderForm(${order.id})">✏️ Редактировать</button>
+      ${step ? `<button class="btn btn-success btn-next-stage" type="button" onclick="openNextStage(${order.id})">Следующий этап</button>` : ''}
     </div>
   `;
 
@@ -863,21 +930,54 @@ function openOrderForm(orderId = null) {
       <div class="dlg-body">
         <div class="form-error-banner" id="form-error-banner" hidden>Заполните отмеченные поля</div>
 
-        <div class="form-grid">
-          ${fieldHtml({ name: 'number', label: 'Номер заказа', value: order ? order.number : '', required: true, placeholder: 'Например 24-1300' })}
-          ${fieldHtml({ name: 'manager', label: 'Менеджер', value: order ? order.manager : '', required: true, placeholder: 'Анна' })}
-          ${fieldHtml({ name: 'firstName', label: 'Имя клиента', value: firstName, required: true })}
-          ${fieldHtml({ name: 'lastName', label: 'Фамилия клиента', value: lastName, required: true })}
-          ${fieldHtml({ name: 'phone', label: 'Телефон', type: 'tel', value: order ? order.phone : '', required: true, placeholder: '+7 (999) 123-45-67' })}
-          ${fieldHtml({ name: 'address', label: 'Адрес', value: order ? order.address : '', required: true, full: true, placeholder: 'Улица, дом, квартира' })}
-          ${fieldHtml({ name: 'city', label: 'Город', value: order ? order.city : 'Москва' })}
-          ${fieldHtml({ name: 'installDate', label: 'Дата монтажа', type: 'date', value: order ? order.installDate : '', required: true })}
-          ${fieldHtml({ name: 'kitchen', label: 'Название кухни', value: order ? order.kitchen : '' })}
-          ${fieldHtml({ name: 'price', label: 'Сумма заказа, ₽', type: 'number', value: order ? order.price : '', required: true, attrs: 'min="0" step="1000" inputmode="numeric"' })}
-          ${fieldHtml({ name: 'prepaid', label: 'Предоплата, ₽', type: 'number', value: order ? order.prepaid : 0, attrs: 'min="0" step="1000" inputmode="numeric"' })}
-          ${fieldHtml({ name: 'currentStage', label: 'Текущий этап', tag: 'select', value: order ? order.currentStage : 1, options: stageOptions })}
-          ${fieldHtml({ name: 'notes', label: 'Примечания', tag: 'textarea', value: order ? order.notes : '', full: true })}
+        <div class="form-section">
+          <h3 class="form-section-title">Клиент</h3>
+          <div class="form-grid">
+            ${fieldHtml({ name: 'firstName', label: 'Имя клиента', value: firstName, required: true })}
+            ${fieldHtml({ name: 'lastName', label: 'Фамилия клиента', value: lastName, required: true })}
+            ${fieldHtml({ name: 'phone', label: 'Телефон', type: 'tel', value: order ? order.phone : '', required: true, placeholder: '+7 (999) 123-45-67' })}
+          </div>
         </div>
+
+        <div class="form-section">
+          <h3 class="form-section-title">Объект</h3>
+          <div class="form-grid">
+            ${fieldHtml({ name: 'city', label: 'Город', value: order ? order.city : 'Москва' })}
+            ${fieldHtml({ name: 'address', label: 'Адрес', value: order ? order.address : '', required: true, full: true, placeholder: 'Улица, дом, квартира' })}
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3 class="form-section-title">Заказ</h3>
+          <div class="form-grid">
+            ${fieldHtml({ name: 'number', label: 'Номер заказа', value: order ? order.number : '', required: true, placeholder: 'Например 24-1300' })}
+            ${fieldHtml({ name: 'manager', label: 'Менеджер', value: order ? order.manager : '', required: true, placeholder: 'Анна' })}
+            ${fieldHtml({ name: 'kitchen', label: 'Название кухни', value: order ? order.kitchen : '' })}
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3 class="form-section-title">Сроки и этап</h3>
+          <div class="form-grid">
+            ${fieldHtml({ name: 'installDate', label: 'Дата монтажа', type: 'date', value: order ? order.installDate : '', required: true })}
+            ${fieldHtml({ name: 'currentStage', label: 'Текущий этап', tag: 'select', value: order ? order.currentStage : 1, options: stageOptions })}
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3 class="form-section-title">Финансы</h3>
+          <div class="form-grid">
+            ${fieldHtml({ name: 'price', label: 'Сумма заказа, ₽', type: 'number', value: order ? order.price : '', required: true, attrs: 'min="0" step="1000" inputmode="numeric"' })}
+            ${fieldHtml({ name: 'prepaid', label: 'Предоплата, ₽', type: 'number', value: order ? order.prepaid : 0, attrs: 'min="0" step="1000" inputmode="numeric"' })}
+          </div>
+        </div>
+
+        <div class="form-section">
+          <h3 class="form-section-title">Дополнительно</h3>
+          <div class="form-grid">
+            ${fieldHtml({ name: 'notes', label: 'Примечания', tag: 'textarea', value: order ? order.notes : '', full: true })}
+          </div>
+        </div>        </div>
       </div>
 
       <div class="dlg-foot">
